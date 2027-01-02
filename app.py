@@ -4,7 +4,8 @@ Finance dashboard that auto-reads headers from your data source.
 
 Supported sources — pick whichever your data lives in:
   * SQLite database          (default sample, or FINANCE_DB_PATH=your.db)
-  * Excel workbook (.xlsx)   (FINANCE_DB_PATH=your.xlsx, or upload in the UI)
+  * Excel workbook (.xlsx)   (docs/data/database.xlsx autoloads on open,
+                              FINANCE_DB_PATH=your.xlsx, or upload in the UI)
   * CSV file                 (FINANCE_DB_PATH=your.csv,  or upload in the UI)
   * Google Sheet             (paste a shared link in the UI, or
                               FINANCE_GOOGLE_SHEET_URL=https://docs.google...)
@@ -97,6 +98,33 @@ def _resolve_initial_source() -> None:
         else:
             SOURCE.update(type="sqlite", label="SQLite database", path=str(p), url=None)
         return
+    # Autoload the docs site's linked database file when present, so
+    # opening this dashboard (python3 app.py) shows
+    # docs/data/database.xlsx data with no upload/connect step.
+    # database.* wins; otherwise the first parseable .xlsx/.csv
+    # dropped into docs/data. (Excel edits are picked up on refresh
+    # via maybe_resync_file, like any other file source.)
+    docs_data = ROOT / "docs" / "data"
+    for name in ("database.xlsx", "database.xlsm", "database.csv"):
+        p = docs_data / name
+        if p.is_file():
+            SOURCE.update(type="file", label=_file_label(p), path=str(p), url=None)
+            return
+    try:
+        candidates = (sorted(docs_data.glob("*.xlsx")) + sorted(docs_data.glob("*.xlsm"))
+                      + sorted(docs_data.glob("*.csv")))
+    except OSError:
+        candidates = []
+    for p in candidates:
+        if p.name.startswith(("~$", ".")):
+            continue  # Excel lock/temp files, hidden files
+        try:
+            datasets = load_file_datasets(p)
+        except Exception:
+            continue
+        if datasets and any(h for _n, h, _r in datasets):
+            SOURCE.update(type="file", label=_file_label(p), path=str(p), url=None)
+            return
     # Otherwise restore the last uploaded/connected source, if any
     try:
         saved = json.loads(SOURCE_STATE.read_text(encoding="utf-8"))

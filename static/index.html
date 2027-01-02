@@ -47,7 +47,7 @@
     </div>
     <div class="browser-import">
       <h3>🔒 Import CSV in browser only (private)</h3>
-      <p class="hint">Parse a <strong>.csv</strong> entirely in this tab — the file is <strong>not uploaded</strong> to the server and no copy is stored there. Up to 10 MB. Cells are escaped when displayed, and exports neutralize spreadsheet formulas.</p>
+      <p class="hint">Parse a <strong>.csv</strong> entirely in this tab — the file is <strong>not uploaded</strong> to the server and no copy is stored there. Up to 10 MB. Cells are escaped when displayed, and exports neutralize spreadsheet formulas. The imported CSV is remembered <strong>in this browser only</strong> and <strong>autoloads next time you open the dashboard here</strong> — “← Back to server data” (or connecting/uploading another source) clears it.</p>
       <div class="row">
         <input id="browserCsvInput" type="file" accept=".csv,text/csv">
         <button id="exportCsvBtn" class="btn-ghost" type="button" disabled>⬇ Export CSV (formula-safe)</button>

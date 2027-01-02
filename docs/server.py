@@ -11,8 +11,11 @@ exposes a tiny JSON API so the UI reads and writes *real* data:
 
 LINKED DATABASE FILE (two-way Excel/CSV sync):
 Copy your existing Excel database to docs/data/database.xlsx
-(or a .csv to docs/data/database.csv) and the dashboard loads from
-it; Add/Edit inside the dashboard saves straight back into that
+(or a .csv to docs/data/database.csv) — any other .xlsx/.csv file
+dropped into docs/data is also picked up automatically, in sorted
+order (database.* first), skipping files without recognizable
+headers — and the dashboard loads from it on open, no import
+click needed. Add/Edit inside the dashboard saves straight back into that
 same file (headers, column order, extra columns and any title
 rows are preserved). If the workbook has several sheets (e.g. one
 tab per year), the dashboard shows a tab per sheet and edits save
@@ -34,6 +37,7 @@ import io
 import json
 import os
 import re
+import socket
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -42,6 +46,10 @@ from xml.sax.saxutils import escape
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(ROOT, "data")
+# Shown by /api/meta so it's obvious which server code is live: if this
+# tag is missing/stale in the browser, an old server process is still
+# holding port 8000 and must be restarted (stop-site, then the launcher).
+SERVER_BUILD = "2026-12-31-r15-phoneaccess"
 DATA_FILE = os.path.join(DATA_DIR, "procurement.json")
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
@@ -71,14 +79,109 @@ HEADER_ALIASES = {
     'item': 'item', 'descriptionitem': 'item', 'itemdescription': 'item', 'description': 'item', 'items': 'item', 'itemname': 'item', 'productname': 'item', 'product': 'item', 'particulars': 'item', 'perihal': 'item', 'keterangan': 'item', 'butiran': 'item',
     'amount': 'amount', 'amountrm': 'amount', 'total': 'amount', 'totalrm': 'amount', 'totalamountrm': 'amount', 'totalamount': 'amount', 'amountdue': 'amount', 'netamount': 'amount', 'grandtotal': 'amount', 'amaun': 'amount', 'amaunrm': 'amount', 'jumlahrm': 'amount', 'jumlahbayaran': 'amount',
     'department': 'department', 'dept': 'department', 'departmentname': 'department', 'division': 'department', 'jabatan': 'department', 'bahagian': 'department',
-    'deliverydate': 'deliveryDate', 'deliverdate': 'deliveryDate', 'receivedate': 'deliveryDate', 'receiveddate': 'deliveryDate', 'delivery': 'deliveryDate', 'tarikhserahan': 'deliveryDate', 'tarikhpenghantaran': 'deliveryDate', 'tarikhterima': 'deliveryDate',
+    'accountcode': 'accountCode', 'acccode': 'accountCode', 'accountno': 'accountCode', 'accountnumber': 'accountCode', 'glcode': 'accountCode', 'kodakaun': 'accountCode', 'account': 'accountCode',
+    'code': 'accountCode', 'accno': 'accountCode', 'coa': 'accountCode', 'accountid': 'accountCode', 'accountref': 'accountCode', 'acc': 'accountCode', 'ac': 'accountCode', 'acno': 'accountCode', 'acnumber': 'accountCode', 'akaun': 'accountCode', 'noakaun': 'accountCode', 'glaccount': 'accountCode',
+    'submittopayment': 'submitToPayment', 'submitpayment': 'submitToPayment', 'submitteddate': 'submitToPayment', 'submitdate': 'submitToPayment',
+    'deliverydate': 'deliveryDate', 'lastdeliverydate': 'deliveryDate', 'lastdelivery': 'deliveryDate', 'deliverdate': 'deliveryDate', 'receivedate': 'deliveryDate', 'receiveddate': 'deliveryDate', 'delivery': 'deliveryDate', 'tarikhserahan': 'deliveryDate', 'tarikhpenghantaran': 'deliveryDate', 'tarikhterima': 'deliveryDate',
     'po': 'po', 'ponumber': 'po', 'pono': 'po', 'nopo': 'po', 'purchaseorder': 'po', 'purchaseorderno': 'po', 'purchaseordernumber': 'po', 'ordeno': 'po',
     'voucher': 'voucher', 'vouchernumber': 'voucher', 'voucherno': 'voucher', 'voucherref': 'voucher', 'pvno': 'voucher', 'pv': 'voucher', 'nobaucer': 'voucher', 'baucer': 'voucher',
 }
 
 
+_DISCOVERY_CACHE = {}
+
+
+def _data_file_candidates():
+    """Excel/CSV files in docs/data that could autoload, best first."""
+    try:
+        names = os.listdir(DATA_DIR)
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        if name.startswith(('.', '~$')):
+            continue  # hidden files and Excel lock/temp files
+        low = name.lower()
+        if low.endswith(('.xlsx', '.xlsm')):
+            kind = 'xlsx'
+        elif low.endswith('.csv'):
+            kind = 'csv'
+        else:
+            continue
+        p = os.path.join(DATA_DIR, name)
+        if os.path.isfile(p):
+            out.append((p, kind, name))
+
+    def prio(item):
+        # database.* first (original behaviour), then workbooks, then CSVs
+        if item[2].lower().startswith('database.'):
+            rank = 0
+        elif item[1] == 'xlsx':
+            rank = 1
+        else:
+            rank = 2
+        return (rank, item[2].lower())
+
+    out.sort(key=prio)
+    return out
+
+
+def _discover_linked_file():
+    """Autoload fallback: the first usable Excel/CSV in docs/data.
+
+    database.* names are always accepted (their errors surface via the
+    existing warning/toast paths). Any other candidate must actually
+    parse to records with recognizable headers on some sheet, so a
+    stray export dropped in the folder cannot shadow the real data.
+    The choice is cached by file name+size+mtime, so this stays cheap
+    on every /api/meta request and picks up a replaced file at once.
+    """
+    candidates = _data_file_candidates()
+    if not candidates:
+        return None, None, None
+    try:
+        sig = tuple((name, os.stat(path).st_size, os.stat(path).st_mtime_ns)
+                    for path, _, name in candidates)
+    except OSError:
+        sig = None
+    hit = _DISCOVERY_CACHE.get('entry')
+    if sig is not None and hit and hit[0] == sig:
+        return hit[1]
+    chosen = (None, None, None)
+    for path, kind, name in candidates:
+        if name.lower().startswith('database.'):
+            chosen = (path, kind, name)
+            break
+        try:
+            if kind == 'xlsx':
+                ok = False
+                for sheet_name, _part in xlsx_sheet_map(path):
+                    try:
+                        rows_to_records(read_xlsx_rows(path, sheet_name))
+                        ok = True
+                        break
+                    except Exception:
+                        continue
+                if not ok:
+                    continue
+            else:
+                rows_to_records(read_csv_rows(path))
+        except Exception:
+            continue
+        chosen = (path, kind, name)
+        break
+    if sig is not None:
+        _DISCOVERY_CACHE['entry'] = (sig, chosen)
+    return chosen
+
+
 def linked_file():
-    """Return (path, kind, display_name) of the linked DB file, or Nones."""
+    """Return (path, kind, display_name) of the linked DB file, or Nones.
+
+    Order: FINANCE_DB_FILE env, database.xlsx/.xlsm/.csv in docs/data,
+    database.* in the docs folder itself, then autoload discovery of
+    any other usable .xlsx/.csv dropped into docs/data.
+    """
     env = os.environ.get('FINANCE_DB_FILE')
     if env and os.path.isfile(env):
         low = env.lower()
@@ -90,7 +193,11 @@ def linked_file():
         p = os.path.join(DATA_DIR, name)
         if os.path.isfile(p):
             return p, kind, name
-    return None, None, None
+    for name, kind in (('database.xlsx', 'xlsx'), ('database.xlsm', 'xlsx'), ('database.csv', 'csv')):
+        p = os.path.join(ROOT, name)
+        if os.path.isfile(p):
+            return p, kind, name
+    return _discover_linked_file()
 
 
 def linked_warning():
@@ -129,11 +236,15 @@ _COUNTS_CACHE = {}
 def linked_default_sheet():
     """(sheets, default_sheet) for the linked workbook.
 
-    default_sheet is where a fresh visitor should land: the
-    current-year-named sheet if it has records, else the first
-    sheet with records, else the current-year-named sheet, else
-    the first sheet. Counts are cached by file size+mtime so
-    /api/meta stays cheap. ([], None) for csv / no linked file."""
+    default_sheet is where a fresh visitor should land. Sheets are
+    scored by how much they look like transaction data (filled
+    supplier/item/PO/amount/ISO-date cells over non-summary rows),
+    so a Summary/Cover sheet that merely comes first no longer wins
+    over the real data sheet. The current-year-named sheet still
+    wins when it exists and is comparably data-like (>= half the
+    best score), preserving the year-tab behaviour. Counts/scores
+    are cached by file size+mtime so /api/meta stays cheap.
+    ([], None) for csv / no linked file."""
     path, kind, _ = linked_file()
     if not path or kind != 'xlsx':
         return [], None
@@ -147,19 +258,50 @@ def linked_default_sheet():
         return hit[1], hit[2]
     sheets = linked_sheet_names()
     counts = {}
+    scores = {}
     for name in sheets:
         try:
             _, _, _, records, _, _ = read_linked(name)
-            counts[name] = sum(1 for r in records if not r.get('isSummary'))
         except Exception:
             counts[name] = 0
+            scores[name] = 0
+            continue
+        data_recs = [r for r in records if not r.get('isSummary')]
+        counts[name] = len(data_recs)
+        filled = 0
+        for r in data_recs:
+            if str(r.get('supplier') or '').strip():
+                filled += 1
+            if str(r.get('item') or '').strip():
+                filled += 1
+            if str(r.get('po') or '').strip():
+                filled += 1
+            try:
+                if float(r.get('amount') or 0) != 0:
+                    filled += 1
+            except (TypeError, ValueError):
+                pass
+            if re.match(r'^\d{4}-\d{2}-\d{2}$', str(r.get('date') or '')):
+                filled += 1
+        scores[name] = filled
     current = str(datetime.date.today().year)
-    with_data = [s for s in sheets if counts.get(s, 0) > 0]
     by_current = next((s for s in sheets if current in s), None)
+    # Most transaction-looking sheet: most filled signal, then most
+    # records, then earliest in workbook order.
+    best, best_key = None, None
+    for idx, s in enumerate(sheets):
+        if counts.get(s, 0) <= 0:
+            continue
+        cand = (scores.get(s, 0), counts[s], -idx)
+        if best_key is None or cand > best_key:
+            best, best_key = s, cand
     if by_current and counts.get(by_current, 0) > 0:
-        default = by_current
-    elif with_data:
-        default = next((s for s in with_data if current in s), with_data[0])
+        if best is None or best == by_current or scores.get(by_current, 0) * 2 >= scores.get(best, 0):
+            default = by_current
+        else:
+            default = best
+    elif best is not None:
+        default = best
     else:
         default = by_current or (sheets[0] if sheets else None)
     _COUNTS_CACHE['entry'] = (key, sheets, default)
@@ -320,7 +462,12 @@ def read_csv_rows(path):
 
 
 def find_header_row(rows):
+    # Pick the row that looks MOST like the header (most recognized
+    # column names), not merely the first row with >=2 matches — a
+    # summary/title box above the real header (e.g. "Date | Total:")
+    # must not win over the actual header row below it.
     best_idx, best_filled = 0, -1
+    match_idx, best_matched = None, 0
     for i, r in enumerate(rows[:25]):
         matched = filled = 0
         for c in r:
@@ -329,11 +476,11 @@ def find_header_row(rows):
                 filled += 1
             if norm_header(v) in HEADER_ALIASES:
                 matched += 1
-        if matched >= 2:
-            return i
+        if matched >= 2 and matched > best_matched:
+            best_matched, match_idx = matched, i
         if filled > best_filled:
             best_filled, best_idx = filled, i
-    return best_idx
+    return match_idx if match_idx is not None else best_idx
 
 
 def rows_to_records(rows):
@@ -345,8 +492,17 @@ def rows_to_records(rows):
     preamble = rows[:hi]
     canon = {}
     extras = []
+    _ACC_FUZZY = {'accountcode', 'acccode', 'accountno', 'accountnumber', 'glcode', 'kodakaun', 'account', 'code', 'accno', 'coa', 'accountid', 'accountref', 'acc', 'ac', 'acno', 'acnumber', 'akaun', 'noakaun', 'glaccount'}
     for idx, h in enumerate(header):
         key = HEADER_ALIASES.get(norm_header(h))
+        if not key:
+            n = norm_header(h)
+            if 'accountCode' not in canon and (n in _ACC_FUZZY or ('account' in n and 'code' in n) or ('akaun' in n and 'kod' in n)):
+                # Fuzzy account-code header ("ACC. CODE", "Account Code (GL)",
+                # "Kod Akaun ..."): take values from the sheet as accountCode.
+                key = 'accountCode'
+            elif 'submitToPayment' not in canon and 'submit' in n and 'payment' in n:
+                key = 'submitToPayment'
         if key and key not in canon:
             canon[key] = idx
         elif str(h or '').strip() != '':
@@ -356,16 +512,139 @@ def rows_to_records(rows):
         raise ValueError('No recognizable headers (need a date, supplier or PO column). '
                          'Row %d reads: %s' % (hi + 1, seen or '(empty)'))
 
+    # Column-alignment repair: if the sheet's header row and data rows are
+    # shifted by one column from Account Code onward (e.g. a blank header
+    # cell before ACCOUNT CODE), the mapped Account Code column ends up
+    # holding amounts and Amount holds codes/POs. Score the current
+    # mapping and +/-1 shifts by cell types (account codes look like
+    # B0229401, amounts are numeric) and keep the best-scoring alignment.
+    def _cell_at(r, idx):
+        return r[idx] if idx is not None and 0 <= idx < len(r) else ''
+
+    def _is_code_like(v):
+        if isinstance(v, bool) or isinstance(v, (int, float)):
+            return False
+        return bool(re.fullmatch(r'[A-Za-z]{0,4}[- ]?\d{2,10}', str(v or '').strip()))
+
+    def _is_amount_like(v):
+        if isinstance(v, bool):
+            return False
+        if isinstance(v, (int, float)):
+            return True
+        s = str(v or '').strip()
+        if not s:
+            return False
+        if re.fullmatch(r'[A-Za-z]{1,4}\d[\d\-]*', s) and ',' not in s and '.' not in s:
+            return False
+        return bool(re.search(r'\d', s)) and parse_amount(s) != 0
+
+    def _align_score(cmap):
+        ai = cmap.get('accountCode')
+        mi = cmap.get('amount')
+        if ai is None or mi is None:
+            return 0.0
+        tot = good = seen = 0
+        for r in rows[hi + 1:]:
+            if not r or all(str(c or '').strip() == '' for c in r):
+                continue
+            seen += 1
+            if seen > 200:
+                break
+            a = _cell_at(r, ai)
+            m = _cell_at(r, mi)
+            if str(a or '').strip() == '' and str(m or '').strip() == '':
+                continue
+            tot += 2
+            if _is_code_like(a):
+                good += 1
+            if _is_amount_like(m):
+                good += 1
+        return good / tot if tot else 0.0
+
+    if 'accountCode' in canon and 'amount' in canon:
+        _orig_score = _align_score(canon)
+        _best_map, _best_score = None, _orig_score
+        for _thr in sorted(set(canon.values())):
+            for _delta in (-1, 1):
+                _cand = {}
+                _ok = True
+                for _f, _idx in canon.items():
+                    _ni = _idx + _delta if _idx >= _thr else _idx
+                    if _ni < 0:
+                        _ok = False
+                        break
+                    _cand[_f] = _ni
+                if not _ok or len(set(_cand.values())) != len(_cand):
+                    continue
+                _s = _align_score(_cand)
+                if _s > _best_score:
+                    _best_map, _best_score = _cand, _s
+        if _best_map is not None and _best_score >= 0.6 and _best_score >= _orig_score + 0.25:
+            canon.update(_best_map)
+
     def get(r, field):
         j = canon.get(field)
         return r[j] if j is not None and 0 <= j < len(r) else ''
 
-    def is_label(v):
-        return re.match(r'^\s*(grand\s*total|sub\s*total|jumlah|total|sum)\s*$', str(v or '').strip(), re.I) is not None
+    # TOTAL/footer-row labels: punctuation/currency stripped first, so
+    # "TOTAL (RM)", "GRAND TOTAL:" and "Total Amount" all count — real
+    # sheets rarely write a bare "TOTAL". Placeholder cells ('-', 'n/a')
+    # count as empty for PO/voucher purposes. The filler-word list also
+    # catches wordy footers ("TOTAL AMOUNT FOR 2026", "JUMLAH SEMUA",
+    # "TOTAL PERBELANJAAN 2026", suffix form "AMOUNT TOTAL") while real
+    # items such as "Total car park charges" (non-filler words) stay safe.
+    _TOTAL_LABELS = {'total', 'sub total', 'subtotal', 'grand total', 'grandtotal',
+                     'jumlah', 'jumlah keseluruhan', 'jumlah besar',
+                     'total amount', 'total rm', 'total amount rm',
+                     'overall total', 'combined total', 'sum',
+                     'total keseluruhan', 'jumlah semua', 'total semua',
+                     'year total', 'total tahun', 'grand total amount'}
+    _PLACEHOLDERS = {'', '-', '--', '—', '–', '.', 'n/a', 'na', 'none', 'null'}
+    _FILLER = {'total', 'subtotal', 'amount', 'amaun', 'rm', 'myr', 'usd', 'sgd',
+               'keseluruhan', 'besar', 'semua', 'all', 'grand', 'overall',
+               'combined', 'sum', 'for', 'year', 'years', 'tahun', 'tahunan',
+               'perbelanjaan', 'belanja', 'bayaran', 'pembayaran', 'payment',
+               'payments', 'expense', 'expenses', 'spend', 'spending', 'price',
+               'cost', 'value', 'nilai', 'harga', 'kos', 'of',
+               'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep',
+               'sept', 'oct', 'nov', 'dec', 'januari', 'februari', 'mac', 'mei',
+               'julai', 'ogos', 'september', 'oktober', 'november', 'disember'}
+    _FOOTER_NOTES = {'prepared', 'approved', 'verified', 'checked', 'authorised',
+                     'authorized', 'noted', 'signature', 'sign', 'disahkan',
+                     'disediakan', 'diluluskan', 'disemak', 'sahkan', 'semak'}
 
-    records = []
+    def is_label(v):
+        s = re.sub(r'[^a-z ]', ' ', str(v or '').lower())
+        s = re.sub(r'\s+', ' ', s).strip()
+        if s in _TOTAL_LABELS:
+            return True
+        words = s.split()
+        if 1 < len(words) <= 6:
+            if (words[0] in ('total', 'subtotal', 'jumlah', 'grand', 'overall',
+                             'combined', 'sum', 'year', 'tahun')
+                    and all(w in _FILLER for w in words[1:])):
+                return True
+            if (words[-1] in ('total', 'jumlah', 'subtotal')
+                    and all(w in _FILLER for w in words[:-1])):
+                return True
+        return False
+
+    def is_placeholder(v):
+        return str(v or '').strip().lower() in _PLACEHOLDERS
+
+    def is_footer_note(v):
+        words = re.sub(r'[^a-z ]', ' ', str(v or '').lower()).split()
+        return any(w in _FOOTER_NOTES for w in words)
+
+    entries = []
     for n, r in enumerate(rows[hi + 1:], start=1):
         if not r or all(str(c or '').strip() == '' for c in r):
+            continue
+        # Repeated header row (print/page-break repeat) — not a transaction.
+        canon_present = [f for f in ('date', 'supplier', 'item', 'po', 'amount') if f in canon]
+        if len(canon_present) >= 2 and all(
+                str(get(r, f) or '').strip().lower() == str(header[canon[f]] or '').strip().lower()
+                for f in canon_present):
             continue
         rec = {
             'id': get(r, 'id') if str(get(r, 'id') or '').strip() != '' else n,
@@ -373,6 +652,8 @@ def rows_to_records(rows):
             'supplier': str(get(r, 'supplier') or '').strip(),
             'item': str(get(r, 'item') or '').strip(),
             'department': str(get(r, 'department') or '').strip(),
+            'accountCode': str(get(r, 'accountCode') or '').strip(),
+            'submitToPayment': to_iso_date(get(r, 'submitToPayment')),
             'amount': parse_amount(get(r, 'amount')),
             'po': str(get(r, 'po') or '').strip(),
             'voucher': str(get(r, 'voucher') or '').strip(),
@@ -380,11 +661,54 @@ def rows_to_records(rows):
         }
         for idx, name in extras:
             rec[name] = str(r[idx] or '') if idx < len(r) else ''
-        has_date = re.match(r'^\d{4}-\d{2}-\d{2}$', rec['date']) is not None
-        if (any(is_label(c) for c in r) and rec['po'] == '' and not has_date
-                and (rec['supplier'] == '' or is_label(rec['supplier']))
-                and (rec['item'] == '' or is_label(rec['item']))):
+        entries.append((rec, str(get(r, 'date') or '').strip(),
+                        any(is_label(c) for c in r)))
+
+    # A "strong" row looks like a real transaction (real PO, or a date +
+    # real supplier + real item). Rows after the last strong row are the
+    # sheet footer zone: TOTAL rows (even with a company name in the
+    # supplier column and a print date), signature/footnote rows and thin
+    # print rows all live there and must not count as transactions.
+    last_strong = -1
+    for i, (rec, raw_date, _hit) in enumerate(entries):
+        if (not is_placeholder(rec['po'])
+                or (raw_date != ''
+                    and rec['supplier'] != '' and not is_label(rec['supplier'])
+                    and rec['item'] != '' and not is_label(rec['item']))):
+            last_strong = i
+
+    records = []
+    running_sum = 0.0
+    prev_count = 0
+    for i, (rec, raw_date, label_hit) in enumerate(entries):
+        trailing = i > last_strong
+        no_po = is_placeholder(rec['po'])
+        no_supplier = rec['supplier'] == '' or is_label(rec['supplier'])
+        no_item = rec['item'] == '' or is_label(rec['item'])
+        # Grand-total safety net: a row whose amount exactly equals the
+        # sum of every real record above it is the sheet TOTAL row,
+        # whatever wording/company name/date it carries.
+        _acc_s = str(rec.get('accountCode') or '').strip()
+        _acc_amt = parse_amount(_acc_s) if re.fullmatch(r'[0-9][0-9,]*(\.[0-9]+)?', _acc_s or '') else 0
+        is_sum_footer = (((rec['amount'] != 0 and abs(rec['amount'] - running_sum) <= 0.01)
+                          or (_acc_amt != 0 and abs(_acc_amt - running_sum) <= 0.01))
+                         and prev_count >= 10
+                         and (trailing or label_hit or no_po))
+        if ((label_hit and no_po and no_supplier and no_item)
+                or (is_label(rec['item']) and no_po and rec['amount'] != 0
+                    and (raw_date == '' or is_placeholder(rec['voucher']) or trailing))
+                or (trailing and label_hit and no_po and no_item)
+                or (trailing and no_po and rec['amount'] == 0 and no_supplier and no_item)
+                or (trailing and no_po and rec['amount'] == 0 and raw_date == ''
+                    and any(is_footer_note(rec[f]) for f in ('supplier', 'item', 'department')))
+                or is_sum_footer):
+            # Summary/footer rows stay in the records (flagged isSummary)
+            # so they are preserved on write-back, but every count, KPI,
+            # chart and total excludes them.
             rec['isSummary'] = True
+        else:
+            running_sum += rec['amount'] or 0
+            prev_count += 1
         records.append(rec)
     return records, header, preamble
 
@@ -406,12 +730,35 @@ def _num_or_blank(v):
 
 def records_to_rows(records, header, preamble):
     """Map dashboard records back onto the file's own header layout."""
+    _ACC_KEYS = {'accountcode', 'acccode', 'accountno', 'accountnumber', 'glcode', 'kodakaun', 'account', 'code', 'accno', 'coa', 'accountid', 'accountref', 'acc', 'ac', 'acno', 'acnumber', 'akaun', 'noakaun', 'glaccount'}
+    _SUB_KEYS = {'submittopayment', 'submitpayment', 'submitteddate', 'submitdate'}
+    def _is_acc_key(k):
+        n = norm_header(k)
+        return n in _ACC_KEYS or ('account' in n and 'code' in n) or ('akaun' in n and 'kod' in n)
+    def _is_submit_key(k):
+        n = norm_header(k)
+        return n in _SUB_KEYS or ('submit' in n and 'payment' in n)
     fields = [HEADER_ALIASES.get(norm_header(h)) for h in header]
+    if 'accountCode' not in fields:
+        for j, h in enumerate(header):
+            n = norm_header(h)
+            if n in _ACC_KEYS or ('account' in n and 'code' in n) or ('akaun' in n and 'kod' in n):
+                fields[j] = 'accountCode'
+                break
+    if 'submitToPayment' not in fields:
+        for j, h in enumerate(header):
+            n = norm_header(h)
+            if n in _SUB_KEYS or ('submit' in n and 'payment' in n):
+                fields[j] = 'submitToPayment'
+                break
     known = {f for f in fields if f}
     extra_names = []
     for rec in records:
         for k in rec.keys():
-            if k != 'isSummary' and k not in known and k not in header and k not in extra_names:
+            if (k != 'isSummary' and k not in known and k not in header and k not in extra_names
+                    and k not in ('accountCode', 'submitToPayment')
+                    and not (_is_acc_key(k) and 'accountCode' in known)
+                    and not (_is_submit_key(k) and 'submitToPayment' in known)):
                 extra_names.append(k)
     out = [list(r) for r in preamble]
     out.append(list(header) + extra_names)
@@ -420,6 +767,17 @@ def records_to_rows(records, header, preamble):
         for h, f in zip(header, fields):
             if f:
                 v = rec.get(f, '')
+                if (v == '' or v is None) and f == 'accountCode':
+                    # Older saves may carry the legacy "ACCOUNT CODE" key.
+                    for k in rec.keys():
+                        if _is_acc_key(k) and str(rec.get(k) or '') != '':
+                            v = rec[k]
+                            break
+                if (v == '' or v is None) and f == 'submitToPayment':
+                    for k in rec.keys():
+                        if _is_submit_key(k) and str(rec.get(k) or '') != '':
+                            v = rec[k]
+                            break
                 if f in ('amount', 'id'):
                     v = _num_or_blank(v)
                 else:
@@ -628,7 +986,7 @@ class Handler(BaseHTTPRequestHandler):
         if ext == ".html":
             # Always revalidate pages so a browser cache can never keep
             # serving a stale dashboard after files are updated.
-            self.send_header("Cache-Control", "no-cache, must-revalidate")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -636,12 +994,38 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/meta":
-            _, kind, name = linked_file()
+            path, kind, name = linked_file()
             warning = None if name else linked_warning()
             sheets, default_sheet = linked_default_sheet() if name else ([], None)
+            # First real record exactly as parsed, plus the detected
+            # header row and first raw data row — lets the user confirm
+            # column mapping (e.g. accountCode vs amount) at a glance.
+            sample = None
+            debug = None
+            if name:
+                try:
+                    _, _, _, recs, _hdr, _pre = read_linked(default_sheet)
+                    first = next((r for r in recs if not r.get('isSummary')), None)
+                    if first:
+                        sample = {k: first.get(k) for k in ('id', 'date', 'supplier', 'item',
+                                                            'department', 'accountCode', 'amount',
+                                                            'po', 'voucher', 'deliveryDate', 'submitToPayment')}
+                    try:
+                        raw_rows = read_xlsx_rows(path, default_sheet) if kind == 'xlsx' else read_csv_rows(path)
+                        hi = find_header_row(raw_rows)
+                        first_raw = next((r for r in raw_rows[hi + 1:]
+                                          if r and any(str(c or '').strip() != '' for c in r)), [])
+                        debug = {"headerRow": hi + 1,
+                                 "header": [str(h or '') for h in raw_rows[hi]],
+                                 "firstDataRow": [str(c or '') for c in first_raw]}
+                    except Exception:
+                        debug = None
+                except Exception as e:
+                    sample = {"error": str(e)}
             self._send_json({"linked": name, "kind": kind,
                              "sheets": sheets, "defaultSheet": default_sheet,
-                             "warning": warning, "dataDir": DATA_DIR})
+                             "warning": warning, "dataDir": DATA_DIR,
+                             "build": SERVER_BUILD, "sample": sample, "debug": debug})
             return
         if parsed.path == "/api/procurement":
             path, kind, _ = linked_file()
@@ -742,12 +1126,38 @@ class Handler(BaseHTTPRequestHandler):
         print("[server] " + (fmt % args))
 
 
+def _lan_ipv4s():
+    """This PC's usable LAN IPv4 addresses (for opening the dashboard
+    from a phone/tablet on the same Wi-Fi when HOST is not localhost)."""
+    ips = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ips.append(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips:
+                ips.append(ip)
+    except OSError:
+        pass
+    return [ip for ip in ips
+            if not ip.startswith("127.") and not ip.startswith("169.254.")]
+
+
 def main():
     os.makedirs(DATA_DIR, exist_ok=True)
     if not os.path.exists(DATA_FILE):
         write_data([])
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"[server] Finance Database System live at http://localhost:{PORT}/  (Ctrl+C to stop)")
+    if HOST not in ("127.0.0.1", "localhost", "::1"):
+        for ip in _lan_ipv4s():
+            print(f"[server] Phone/tablet on same Wi-Fi: http://{ip}:{PORT}/")
+        print("[server] NOTE: anyone on this network can open/edit the data (no real password). Home Wi-Fi only - never port-forward.")
     _, _, linked_name = linked_file()
     if linked_name:
         sheets = linked_sheet_names()

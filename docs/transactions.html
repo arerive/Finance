@@ -28,11 +28,18 @@
     @media (max-width: 639.98px) {
       table.responsive-table thead { display: none; }
       table.responsive-table, table.responsive-table tbody { display: block; width: 100%; }
+      table.responsive-table { min-width: 0 !important; } /* desktop min-width off when stacked */
       table.responsive-table tr { display: block; width: 100%; padding: 10px 0; border-bottom: 1px solid #E5E7EB; }
       table.responsive-table tbody tr:last-child { border-bottom: none; }
       table.responsive-table td { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 4px 16px; white-space: normal !important; text-align: right; }
       table.responsive-table td:not([colspan])::before { content: attr(data-label); flex-shrink: 0; font-weight: 600; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: #9CA3AF; text-align: left; }
       table.responsive-table td[colspan] { display: block; text-align: center; padding: 28px 16px; }
+    }
+    /* Desktop table: cell text must never spill onto the neighbouring
+       column (nowrap headers/dates/amounts overflowed when the page
+       was squeezed into a centred 1280px column). */
+    @media (min-width: 640px) {
+      table.responsive-table th, table.responsive-table td { overflow: hidden; }
     }
   </style>
 </head>
@@ -76,7 +83,7 @@
 
 
   <header class="bg-slateNavy text-white shadow-md sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-3">
+    <div class="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-3">
       <div>
         <h1 class="text-lg sm:text-xl font-bold tracking-tight">Finance Database System — All Transactions</h1>
       </div>
@@ -89,11 +96,11 @@
     </div>
   </header>
 
-  <div id="sourceBanner" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+  <div id="sourceBanner" class="hidden max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 pt-4">
     <div id="sourceBannerBox" class="rounded-lg border px-4 py-2.5 text-sm"></div>
   </div>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <main class="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
     <section id="txTableTop" class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
       <div class="px-5 py-4 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -105,35 +112,39 @@
           <svg class="w-4 h-4 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
           </svg>
-          <input id="txSearch" type="text" placeholder="Search ID, date, supplier, item, PO, voucher..." class="w-full sm:w-80 rounded-lg border border-gray-300 bg-gray-50 pl-9 pr-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brandTeal focus:border-brandTeal" />
+          <input id="txSearch" type="text" placeholder="Search ID, date, supplier, item, account code, PO, voucher..." class="w-full sm:w-80 rounded-lg border border-gray-300 bg-gray-50 pl-9 pr-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brandTeal focus:border-brandTeal" />
         </div>
       </div>
-      <div class="overflow-hidden">
-        <table class="responsive-table w-full table-fixed divide-y divide-gray-200 text-sm">
+      <div class="overflow-x-auto">
+        <table class="responsive-table w-full table-fixed divide-y divide-gray-200 text-sm" style="min-width:1220px">
           <colgroup>
-            <col style="width:5%" />
-            <col style="width:8%" />
-            <col style="width:9%" />
-            <col style="width:15%" />
-            <col style="width:16%" />
-            <col style="width:10%" />
-            <col style="width:11%" />
-            <col style="width:10%" />
-            <col style="width:8%" />
-            <col style="width:8%" />
+            <col style="width:3.54%" />
+            <col style="width:5.31%" />
+            <col style="width:5.31%" />
+            <col style="width:9.73%" />
+            <col style="width:10.62%" />
+            <col style="width:7.96%" />
+            <col class="col-accountcode" style="width:8.85%" />
+            <col style="width:9.73%" />
+            <col style="width:7.96%" />
+            <col style="width:8.85%" />
+            <col style="width:9.73%" />
+            <col class="col-submitpay" style="width:12.39%" />
           </colgroup>
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Actions</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Date</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Supplier Name</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Description Item</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Department</th>
-              <th class="px-2.5 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">Amount (RM)</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">PO Number</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Voucher No.</th>
-              <th class="px-2.5 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Delivery Date</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">ID</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Actions</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Date</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Supplier Name</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Description Item</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Department</th>
+              <th class="col-accountcode px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Account Code</th>
+              <th class="px-2 py-2.5 text-right text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Amount (RM)</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">PO Number</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Voucher No.</th>
+              <th class="px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Delivery Date</th>
+              <th class="col-submitpay px-2 py-2.5 text-left text-[11px] font-semibold text-gray-600 uppercase tracking-wide whitespace-nowrap">Submit to Payment</th>
             </tr>
           </thead>
           <tbody id="txBody" class="divide-y divide-gray-100 bg-white"></tbody>
@@ -218,6 +229,26 @@
               <select id="editDeliveryDateYy" class="w-24 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brandTeal" aria-label="Year"></select>
             </div>
 
+          </div>
+
+        </div>
+
+        <div>
+
+          <label for="editAccountCode" class="block text-xs font-semibold text-gray-600 mb-1">Account Code</label>
+
+          <input id="editAccountCode" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brandTeal" />
+
+        </div>
+
+        <div>
+
+          <label for="editSubmitDateDd" class="block text-xs font-semibold text-gray-600 mb-1">Submit to Payment (dd/mm/yyyy)</label>
+
+          <div class="flex gap-2">
+            <select id="editSubmitDateDd" class="w-16 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brandTeal" aria-label="Day"></select>
+            <select id="editSubmitDateMm" class="flex-1 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brandTeal" aria-label="Month"></select>
+            <select id="editSubmitDateYy" class="w-24 rounded-lg border border-gray-300 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brandTeal" aria-label="Year"></select>
           </div>
 
         </div>
@@ -383,6 +414,8 @@
       item: 'item', descriptionitem: 'item', itemdescription: 'item', description: 'item',
       amount: 'amount', amountrm: 'amount', total: 'amount', totalrm: 'amount', totalamountrm: 'amount',
       department: 'department', dept: 'department',
+      accountcode: 'accountCode', acccode: 'accountCode', accountno: 'accountCode', accountnumber: 'accountCode', glcode: 'accountCode', kodakaun: 'accountCode', account: 'accountCode',
+      lastdeliverydate: 'deliveryDate', lastdelivery: 'deliveryDate', submittopayment: 'submitToPayment', submitpayment: 'submitToPayment', submitteddate: 'submitToPayment', submitdate: 'submitToPayment',
       deliverydate: 'deliveryDate', deliverdate: 'deliveryDate',
       po: 'po', ponumber: 'po', pono: 'po',
       voucher: 'voucher', vouchernumber: 'voucher', voucherno: 'voucher',
@@ -397,8 +430,8 @@
     function sheetRowsToRecords(rows) {
       if (!rows.length) return [];
       const headerRow = rows[0];
-      const canonIdx = {};
-      const extraCols = [];
+      const canonIdx = {}; // canonical field -> column index
+      const extraCols = []; // { index, name }
       headerRow.forEach((h, idx) => {
         const key = HEADER_ALIASES[normHeader(h)];
         if (key) {
@@ -407,42 +440,147 @@
           extraCols.push({ index: idx, name: String(h) });
         }
       });
-      if (canonIdx.date == null && canonIdx.po == null && canonIdx.supplier == null) return [];
-      const out = [];
+      if (canonIdx.date == null && canonIdx.po == null && canonIdx.supplier == null) return []; // not our layout
+      // Fuzzy account-code column ("ACC. CODE", "GL Code", "Code", "CoA",
+      // "Account Code (GL)", ...): take its values from the sheet as
+      // accountCode when no exact alias matched.
+      if (canonIdx.accountCode == null) {
+        const accIdx = headerRow.findIndex(h => { const n = normHeader(h); return ['accountcode', 'acccode', 'accountno', 'accountnumber', 'glcode', 'kodakaun', 'account', 'code', 'accno', 'coa', 'accountid', 'accountref', 'acc', 'ac', 'acno', 'acnumber', 'akaun', 'noakaun', 'glaccount'].includes(n) || (n.includes('account') && n.includes('code')) || (n.includes('akaun') && n.includes('kod')); });
+        if (accIdx >= 0 && !Object.values(canonIdx).includes(accIdx)) {
+          canonIdx.accountCode = accIdx;
+          for (let j = extraCols.length - 1; j >= 0; j--) if (extraCols[j].index === accIdx) extraCols.splice(j, 1);
+        }
+      }
+      // TOTAL/footer labels: punctuation/currency stripped, so "TOTAL (RM)",
+      // "GRAND TOTAL:", "TOTAL AMOUNT FOR 2026", "JUMLAH SEMUA" and the suffix
+      // form "AMOUNT TOTAL" all count, while real items such as "Total car
+      // park charges" (non-filler words) stay safe. '-' counts as empty PO.
+      const TOTAL_LABELS = ['total', 'sub total', 'subtotal', 'grand total', 'grandtotal', 'jumlah', 'jumlah keseluruhan', 'jumlah besar', 'total amount', 'total rm', 'total amount rm', 'overall total', 'combined total', 'sum', 'total keseluruhan', 'jumlah semua', 'total semua', 'year total', 'total tahun', 'grand total amount'];
+      const LABEL_FILLER = new Set(['total', 'subtotal', 'amount', 'amaun', 'rm', 'myr', 'usd', 'sgd', 'keseluruhan', 'besar', 'semua', 'all', 'grand', 'overall', 'combined', 'sum', 'for', 'year', 'years', 'tahun', 'tahunan', 'perbelanjaan', 'belanja', 'bayaran', 'pembayaran', 'payment', 'payments', 'expense', 'expenses', 'spend', 'spending', 'price', 'cost', 'value', 'nilai', 'harga', 'kos', 'of', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'januari', 'februari', 'mac', 'mei', 'julai', 'ogos', 'september', 'oktober', 'november', 'disember']);
+      const FOOTER_NOTES = new Set(['prepared', 'approved', 'verified', 'checked', 'authorised', 'authorized', 'noted', 'signature', 'sign', 'disahkan', 'disediakan', 'diluluskan', 'disemak', 'sahkan', 'semak']);
+      const isLabelCell = (v) => { const s = String(v == null ? '' : v).toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim(); if (TOTAL_LABELS.includes(s)) return true; const w = s.split(' ').filter(Boolean); if (w.length <= 1 || w.length > 6) return false; return (['total', 'subtotal', 'jumlah', 'grand', 'overall', 'combined', 'sum', 'year', 'tahun'].includes(w[0]) && w.slice(1).every(x => LABEL_FILLER.has(x))) || (['total', 'jumlah', 'subtotal'].includes(w[w.length - 1]) && w.slice(0, -1).every(x => LABEL_FILLER.has(x))); };
+      const isPlaceholderCell = (v) => ['', '-', '--', '—', '–', '.', 'n/a', 'na', 'none', 'null'].includes(String(v == null ? '' : v).trim().toLowerCase());
+      const isFooterNote = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).some(x => FOOTER_NOTES.has(x));
+
+      // Column-alignment repair (mirrors server): if header/data columns
+      // are shifted by one from Account Code onward, the mapped Account
+      // Code holds amounts and Amount holds codes. Score mappings by cell
+      // type (codes like B0229401 vs numeric amounts); keep the best.
+      if (canonIdx.accountCode != null && canonIdx.amount != null) {
+        const _isCodeLike = (v) => typeof v !== 'number' && /^[A-Za-z]{0,4}[- ]?\d{2,10}$/.test(String(v == null ? '' : v).trim());
+        const _isAmountLike = (v) => {
+          if (typeof v === 'number') return true;
+          const s = String(v == null ? '' : v).trim();
+          if (!s) return false;
+          if (/^[A-Za-z]{1,4}\d[\d\-]*$/.test(s) && !s.includes(',') && !s.includes('.')) return false;
+          return /\d/.test(s) && parseAmount(s) !== 0;
+        };
+        const _alignScore = (cmap) => {
+          let tot = 0, good = 0, seen = 0;
+          for (let ri = 1; ri < rows.length && seen < 200; ri++) {
+            const r = rows[ri];
+            if (!r || r.every(c => String(c == null ? '' : c).trim() === '')) continue;
+            seen += 1;
+            const a = r[cmap.accountCode] == null ? '' : r[cmap.accountCode];
+            const m = r[cmap.amount] == null ? '' : r[cmap.amount];
+            if (String(a).trim() === '' && String(m).trim() === '') continue;
+            tot += 2;
+            if (_isCodeLike(a)) good += 1;
+            if (_isAmountLike(m)) good += 1;
+          }
+          return tot ? good / tot : 0;
+        };
+        const _origScore = _alignScore(canonIdx);
+        let _bestMap = null, _bestScore = _origScore;
+        [...new Set(Object.values(canonIdx))].forEach(_thr => {
+          [-1, 1].forEach(delta => {
+            const cand = {};
+            let ok = true;
+            Object.keys(canonIdx).forEach(f => {
+              const ni = canonIdx[f] >= _thr ? canonIdx[f] + delta : canonIdx[f];
+              if (ni < 0) ok = false;
+              cand[f] = ni;
+            });
+            if (!ok || new Set(Object.values(cand)).size !== Object.keys(cand).length) return;
+            const s = _alignScore(cand);
+            if (s > _bestScore) { _bestScore = s; _bestMap = cand; }
+          });
+        });
+        if (_bestMap && _bestScore >= 0.6 && _bestScore >= _origScore + 0.25) Object.assign(canonIdx, _bestMap);
+      }
+
+      const entries = [];
       for (let i = 1; i < rows.length; i++) {
         const r = rows[i];
         if (!r || r.every(c => String(c == null ? '' : c).trim() === '')) continue;
         const get = j => (j != null && j >= 0 && r[j] != null) ? r[j] : '';
+        // Repeated header row (print/page-break repeat) — not a transaction.
+        const repeatFields = ['date', 'supplier', 'item', 'po', 'amount'].filter(f => canonIdx[f] != null);
+        if (repeatFields.length >= 2 && repeatFields.every(f => String(get(canonIdx[f])).trim().toLowerCase() === String(headerRow[canonIdx[f]] == null ? '' : headerRow[canonIdx[f]]).trim().toLowerCase())) continue;
         const rec = {
           id: String(get(canonIdx.id)).trim() === '' ? i : get(canonIdx.id),
           date: toIsoDate(get(canonIdx.date)),
           supplier: String(get(canonIdx.supplier)).trim(),
           item: String(get(canonIdx.item)).trim(),
           department: String(get(canonIdx.department)).trim(),
+          accountCode: String(get(canonIdx.accountCode)).trim(),
+          submitToPayment: toIsoDate(get(canonIdx.submitToPayment)),
           amount: parseAmount(get(canonIdx.amount)),
           po: String(get(canonIdx.po)).trim(),
           voucher: String(get(canonIdx.voucher)).trim(),
           deliveryDate: toIsoDate(get(canonIdx.deliveryDate))
         };
         extraCols.forEach(c => { rec[c.name] = String(r[c.index] == null ? '' : r[c.index]); });
-        // A row only counts as a grand-total/summary row when it has NO real
-        // transaction content: no supplier, no item, no PO, no date — some
-        // cell is just the word TOTAL/JUMLAH/SUM. Real records (even with an
-        // empty date/PO, or a DEPARTMENT named "TOTAL") are always kept.
-        const isLabelCell = (v) => /^\s*(grand\s*total|sub\s*total|jumlah|total|sum)\s*$/i.test(String(v == null ? '' : v).trim());
-        const labelHit = r.some(isLabelCell);
-        const hasRealDate = /^\d{4}-\d{2}-\d{2}$/.test(rec.date);
+        entries.push({ rec, rawDate: String(get(canonIdx.date)).trim(), labelHit: r.some(isLabelCell) });
+      }
+      // "Strong" row = real PO, or date + real supplier + real item. Rows
+      // after the last strong row are the footer zone: TOTAL rows (even with
+      // a company name in SUPPLIER and a print date), signature/footnote
+      // rows and thin print rows live there and are not transactions.
+      let lastStrong = -1;
+      entries.forEach((e, i) => {
+        if (!isPlaceholderCell(e.rec.po)
+            || (e.rawDate !== '' && e.rec.supplier !== '' && !isLabelCell(e.rec.supplier)
+                && e.rec.item !== '' && !isLabelCell(e.rec.item))) lastStrong = i;
+      });
+      const out = [];
+      let runningSum = 0;
+      let prevCount = 0;
+      entries.forEach((e, i) => {
+        const rec = e.rec;
+        const trailing = i > lastStrong;
+        const noPo = isPlaceholderCell(rec.po);
         const noSupplier = rec.supplier === '' || isLabelCell(rec.supplier);
         const noItem = rec.item === '' || isLabelCell(rec.item);
-        if (labelHit && rec.po === '' && !hasRealDate && noSupplier && noItem) rec.isSummary = true;
+        // Grand-total safety net: amount exactly equals the sum of all
+        // real records above it -> the sheet TOTAL row, whatever wording.
+        const accAmt = /^[0-9][0-9,]*(\.\d+)?$/.test(String(rec.accountCode || '').trim()) ? (parseFloat(String(rec.accountCode).replace(/,/g, '')) || 0) : 0;
+        const sumFooter = ((rec.amount !== 0 && Math.abs(rec.amount - runningSum) <= 0.01) || (accAmt !== 0 && Math.abs(accAmt - runningSum) <= 0.01)) && prevCount >= 10 && (trailing || e.labelHit || noPo);
+        if ((e.labelHit && noPo && noSupplier && noItem)
+            || (isLabelCell(rec.item) && noPo && rec.amount !== 0 && (e.rawDate === '' || isPlaceholderCell(rec.voucher) || trailing))
+            || (trailing && e.labelHit && noPo && noItem)
+            || (trailing && noPo && rec.amount === 0 && noSupplier && noItem)
+            || (trailing && noPo && rec.amount === 0 && e.rawDate === '' && [rec.supplier, rec.item, rec.department].some(isFooterNote))
+            || sumFooter) {
+          // Summary/footer rows are kept (flagged isSummary) so they are
+          // written back untouched, but excluded from all counts/KPIs.
+          rec.isSummary = true;
+        } else {
+          runningSum += Number(rec.amount) || 0;
+          prevCount += 1;
+        }
         out.push(rec);
-      }
+      });
       return out;
     }
 
+    const ACCOUNT_CODE_KEYS = ['accountcode', 'acccode', 'accountno', 'accountnumber', 'glcode', 'kodakaun', 'account', 'code', 'accno', 'coa', 'accountid', 'accountref', 'acc', 'ac', 'acno', 'acnumber', 'akaun', 'noakaun', 'glaccount'];
+    const isAccountCodeKey = (k) => { const n = normHeader(k); return ACCOUNT_CODE_KEYS.includes(n) || (n.includes('account') && n.includes('code')) || (n.includes('akaun') && n.includes('kod')); };
+    const isSubmitKey = (k) => { const n = normHeader(k); return ['submittopayment', 'submitpayment', 'submitteddate', 'submitdate'].includes(n) || (n.includes('submit') && n.includes('payment')); };
+
     function normalizeRecords(arr) {
       const list = Array.isArray(arr) ? arr : (arr && Array.isArray(arr.records) ? arr.records : []);
-      return list.map((r, i) => {
+      const mapped = list.map((r, i) => {
         const rec = {
           id: r.id != null ? r.id : Date.now() + i,
           date: String(r.date || ''),
@@ -452,12 +590,109 @@
           po: String(r.po || ''),
           voucher: r.voucher != null ? String(r.voucher) : '',
           department: String(r.department || ''),
+          accountCode: String(r.accountCode || ''),
+          submitToPayment: String(r.submitToPayment || ''),
           deliveryDate: String(r.deliveryDate || '')
         };
+        // Preserve any extra columns so saves don't lose them.
         Object.keys(r).forEach(k => { if (!(k in rec)) rec[k] = r[k]; });
         if (r.isSummary) rec.isSummary = true;
+        // Canonicalise legacy account-code keys (e.g. "ACCOUNT CODE" saved
+        // by an older parser) into rec.accountCode.
+        if (!rec.accountCode) {
+          const k = Object.keys(r).find(k => isAccountCodeKey(k) && String(r[k] == null ? '' : r[k]) !== '');
+          if (k) rec.accountCode = String(r[k]);
+        }
+        Object.keys(rec).forEach(k => { if (k !== 'accountCode' && isAccountCodeKey(k)) delete rec[k]; });
+        if (!rec.submitToPayment) {
+          const sk = Object.keys(r).find(k => isSubmitKey(k) && String(r[k] == null ? '' : r[k]) !== '');
+          if (sk) rec.submitToPayment = String(r[sk]);
+        }
+        Object.keys(rec).forEach(k => { if (k !== 'submitToPayment' && isSubmitKey(k)) delete rec[k]; });
         return rec;
       });
+      return flagSummaryRecords(repairShiftedRecords(mapped));
+    }
+
+    // Re-run footer detection on already-parsed records (server JSON or a
+    // browser cache saved by an older parser): wordy/company-name TOTAL
+    // rows, trailing signature/footnote rows, and any row whose amount
+    // exactly equals the running total of all real records above it (the
+    // sheet grand-total row, whatever wording it uses) are flagged summary
+    // so every count excludes them. Real records are never flagged.
+    // Repair a one-column shift (Account Code onward) in records that came
+    // from an OLDER server process: accountCode holds amounts ("RM
+    // 18,973.44"), amount holds PO numbers, po holds vouchers... When most
+    // rows show money in accountCode and almost none show code-like values
+    // (B0229401), rotate the fields back. Account-code values themselves
+    // were dropped by the old parser; the restarted server restores them.
+    // Correctly aligned records (codes in accountCode, money in amount)
+    // are never touched.
+    function repairShiftedRecords(list) {
+      const accCodeLike = (v) => { const s = String(v == null ? '' : v).trim(); return /^[A-Za-z]{0,4}[- ]?\d{2,10}$/.test(s) && !/[,\.]/.test(s); };
+      const accMoneyLike = (v) => { const s = String(v == null ? '' : v).trim(); if (!s || accCodeLike(s)) return false; return /\d/.test(s) && (parseFloat(s.replace(/[^0-9.\-]/g, '')) || 0) !== 0; };
+      let sampled = 0, money = 0, codeLike = 0;
+      list.forEach(r => {
+        if (sampled >= 200) return;
+        const a = String(r.accountCode == null ? '' : r.accountCode).trim();
+        if (!a) return;
+        sampled += 1;
+        if (accCodeLike(a)) codeLike += 1;
+        else if (accMoneyLike(a)) money += 1;
+      });
+      if (sampled < 5 || money < sampled * 0.6 || codeLike > sampled * 0.3) return list;
+      list.forEach(r => {
+        const amt = r.accountCode;
+        const po = r.amount;
+        const vou = r.po;
+        const del = r.voucher;
+        r.amount = parseFloat(String(amt == null ? '' : amt).replace(/[^0-9.\-]/g, '')) || 0;
+        r.po = po == null ? '' : String(po);
+        r.voucher = vou == null ? '' : String(vou);
+        r.deliveryDate = del == null ? '' : String(del);
+        r.accountCode = '';
+      });
+      return list;
+    }
+
+    function flagSummaryRecords(list) {
+      const TOTAL_LABELS = ['total', 'sub total', 'subtotal', 'grand total', 'grandtotal', 'jumlah', 'jumlah keseluruhan', 'jumlah besar', 'total amount', 'total rm', 'total amount rm', 'overall total', 'combined total', 'sum', 'total keseluruhan', 'jumlah semua', 'total semua', 'year total', 'total tahun', 'grand total amount'];
+      const LABEL_FILLER = new Set(['total', 'subtotal', 'amount', 'amaun', 'rm', 'myr', 'usd', 'sgd', 'keseluruhan', 'besar', 'semua', 'all', 'grand', 'overall', 'combined', 'sum', 'for', 'year', 'years', 'tahun', 'tahunan', 'perbelanjaan', 'belanja', 'bayaran', 'pembayaran', 'payment', 'payments', 'expense', 'expenses', 'spend', 'spending', 'price', 'cost', 'value', 'nilai', 'harga', 'kos', 'of', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'januari', 'februari', 'mac', 'mei', 'julai', 'ogos', 'september', 'oktober', 'november', 'disember']);
+      const FOOTER_NOTES = new Set(['prepared', 'approved', 'verified', 'checked', 'authorised', 'authorized', 'noted', 'signature', 'sign', 'disahkan', 'disediakan', 'diluluskan', 'disemak', 'sahkan', 'semak']);
+      const isLabelCell = (v) => { const s = String(v == null ? '' : v).toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim(); if (TOTAL_LABELS.includes(s)) return true; const w = s.split(' ').filter(Boolean); if (w.length <= 1 || w.length > 6) return false; return (['total', 'subtotal', 'jumlah', 'grand', 'overall', 'combined', 'sum', 'year', 'tahun'].includes(w[0]) && w.slice(1).every(x => LABEL_FILLER.has(x))) || (['total', 'jumlah', 'subtotal'].includes(w[w.length - 1]) && w.slice(0, -1).every(x => LABEL_FILLER.has(x))); };
+      const isPlaceholderCell = (v) => ['', '-', '--', '—', '–', '.', 'n/a', 'na', 'none', 'null'].includes(String(v == null ? '' : v).trim().toLowerCase());
+      const isFooterNote = (v) => String(v == null ? '' : v).toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).some(x => FOOTER_NOTES.has(x));
+      let lastStrong = -1;
+      list.forEach((r, i) => {
+        if (!isPlaceholderCell(r.po)
+            || (String(r.date || '').trim() !== '' && r.supplier && !isLabelCell(r.supplier)
+                && r.item && !isLabelCell(r.item))) lastStrong = i;
+      });
+      let running = 0, prevCount = 0;
+      list.forEach((r, i) => {
+        const amt = Number(r.amount) || 0;
+        if (r.isSummary) return;
+        const trailing = i > lastStrong;
+        const noPo = isPlaceholderCell(r.po);
+        const noSupplier = !r.supplier || isLabelCell(r.supplier);
+        const noItem = !r.item || isLabelCell(r.item);
+        const labelHit = [r.supplier, r.item, r.department, r.po, r.voucher].some(isLabelCell);
+        const rawDate = String(r.date || '').trim();
+        const accAmt = /^[0-9][0-9,]*(\.\d+)?$/.test(String(r.accountCode || '').trim()) ? (parseFloat(String(r.accountCode).replace(/,/g, '')) || 0) : 0;
+        const sumFooter = ((amt !== 0 && Math.abs(amt - running) <= 0.01) || (accAmt !== 0 && Math.abs(accAmt - running) <= 0.01)) && prevCount >= 10 && (trailing || labelHit || noPo);
+        if (sumFooter
+            || (labelHit && noPo && noSupplier && noItem)
+            || (isLabelCell(r.item) && noPo && amt !== 0 && (rawDate === '' || isPlaceholderCell(r.voucher) || trailing))
+            || (trailing && labelHit && noPo && noItem)
+            || (trailing && noPo && amt === 0 && noSupplier && noItem)
+            || (trailing && noPo && amt === 0 && rawDate === '' && [r.supplier, r.item, r.department].some(isFooterNote))) {
+          r.isSummary = true;
+          return;
+        }
+        running += amt;
+        prevCount += 1;
+      });
+      return list;
     }
 
     let records = [];
@@ -480,7 +715,7 @@
       };
       const s = styles[kind] || styles.empty;
       box.className = 'rounded-lg border px-4 py-2.5 text-sm ' + s.cls;
-      box.textContent = s.text;
+      box.textContent = s.text + ' · build r15';
       banner.classList.remove('hidden');
     }
 
@@ -589,8 +824,36 @@
       });
     }
 
+    // Account code value for display/edit: canonical field first, then
+    // any sheet column whose header looks like an account code.
+    function submitOf(r) {
+      if (!r) return '';
+      if (r.submitToPayment) return String(r.submitToPayment);
+      const k = Object.keys(r).find(k => isSubmitKey(k) && String(r[k] == null ? '' : r[k]) !== '');
+      return k ? String(r[k]) : '';
+    }
+
+    function submitDisplay(v) {
+      const s = String(v == null ? '' : v).trim();
+      return /^\d{4}-\d{2}-\d{2}/.test(s) ? formatDateDisplay(s) : s;
+    }
+
+    function accCodeOf(r) {
+      if (!r) return '';
+      if (r.accountCode) return String(r.accountCode);
+      const k = Object.keys(r).find(k => isAccountCodeKey(k) && String(r[k] == null ? '' : r[k]) !== '');
+      return k ? String(r[k]) : '';
+    }
+
     function renderTable(rows) {
       currentRows = rows;
+      // Hide the Account Code column when the linked sheet has no values
+      // for it (e.g. column removed from workbook). Submit to Payment
+      // always shows: it may legitimately be all-empty while items await
+      // submission, and hiding it would make it look missing.
+      const showAcc = records.some(r => !r.isSummary && String(accCodeOf(r)).trim() !== '');
+      document.querySelectorAll('.col-accountcode').forEach(el => { el.style.display = showAcc ? '' : 'none'; });
+      document.querySelectorAll('.col-submitpay').forEach(el => { el.style.display = ''; });
       const tbody = document.getElementById('txBody');
       const sorted = rows.filter(r => !r.isSummary).slice().sort((a, b) => numericId(a) - numericId(b));
       const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
@@ -598,7 +861,7 @@
       document.getElementById('txCountLabel').textContent = sorted.length.toLocaleString('en-MY') + ' record' + (sorted.length !== 1 ? 's' : '')
         + (totalPages > 1 ? ` · page ${currentPage} of ${totalPages}` : '');
       if (!sorted.length) {
-        tbody.innerHTML = '<tr><td colspan="10" class="px-4 py-10 text-center text-gray-400 text-sm">' + (records.length === 0 ? 'No data loaded — open the dashboard and load your database there first.' : 'No transactions match your search.') + '</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="12" class="px-4 py-10 text-center text-gray-400 text-sm">' + (records.length === 0 ? 'No data loaded — open the dashboard and load your database there first.' : 'No transactions match your search.') + '</td></tr>';
         renderPager(1);
         return;
       }
@@ -630,10 +893,12 @@
           <td data-label="Supplier Name" class="px-2.5 py-2.5 font-medium text-slateNavy break-words">${escapeHtml(r.supplier)}</td>
           <td data-label="Description Item" class="px-2.5 py-2.5 text-gray-700 break-words">${escapeHtml(r.item)}</td>
           <td data-label="Department" class="px-2.5 py-2.5 text-gray-700 break-words">${escapeHtml(r.department || '')}</td>
+          <td data-label="Account Code" class="col-accountcode px-2.5 py-2.5 font-mono text-xs text-gray-700 break-words">${escapeHtml(accCodeOf(r))}</td>
           <td data-label="Amount (RM)" class="px-2.5 py-2.5 text-right font-semibold text-slateNavy whitespace-nowrap">${formatRM(r.amount)}</td>
           <td data-label="PO Number" class="px-2.5 py-2.5 font-mono text-xs text-gray-700 break-words">${escapeHtml(r.po)}</td>
           <td data-label="Voucher No." class="px-2.5 py-2.5 font-mono text-xs break-words ${r.voucher ? 'text-brandTeal font-semibold' : 'text-gray-400 italic'}">${r.voucher ? escapeHtml(r.voucher) : '—'}</td>
           <td data-label="Delivery Date" class="px-2.5 py-2.5 text-gray-700 whitespace-nowrap">${escapeHtml(formatDateDisplay(r.deliveryDate))}</td>
+          <td data-label="Submit to Payment" class="col-submitpay px-2.5 py-2.5 text-gray-700 whitespace-nowrap">${escapeHtml(submitDisplay(submitOf(r)))}</td>
         </tr>
       `).join('');
       renderPager(totalPages);
@@ -645,7 +910,7 @@
       if (!q) { renderTable(records); return; }
       const filtered = records.filter(r => {
         if (r.isSummary) return false;
-        const hay = `${r.id} ${formatDateDisplay(r.date)} ${r.supplier} ${r.item} ${r.department || ''} ${r.po} ${r.voucher} ${formatDateDisplay(r.deliveryDate)}`.toLowerCase();
+        const hay = `${r.id} ${formatDateDisplay(r.date)} ${r.supplier} ${r.item} ${r.department || ''} ${r.accountCode || ''} ${r.submitToPayment || ''} ${r.po} ${r.voucher} ${formatDateDisplay(r.deliveryDate)}`.toLowerCase();
         return hay.includes(q);
       });
       renderTable(filtered);
@@ -687,6 +952,8 @@
       document.getElementById('editSupplier').value = row.supplier || '';
       document.getElementById('editItem').value = row.item || '';
       document.getElementById('editDepartment').value = row.department || '';
+      document.getElementById('editAccountCode').value = accCodeOf(row);
+      fillDateSelects('editSubmitDate', toIsoDate(submitOf(row)));
       document.getElementById('editAmount').value = row.amount != null ? row.amount : '';
       document.getElementById('editPo').value = row.po || '';
       document.getElementById('editVoucher').value = row.voucher || '';
@@ -736,12 +1003,15 @@
       if (!row) { closeEditModal(); return; }
       const datePart = readDateSelects('editDate');
       const delPart = readDateSelects('editDeliveryDate');
-      if (datePart.iso === null || delPart.iso === null) { showToast('Select day, month and year (dd/mm/yyyy)'); return; }
+      const subPart = readDateSelects('editSubmitDate');
+      if (datePart.iso === null || delPart.iso === null || subPart.iso === null) { showToast('Select day, month and year (dd/mm/yyyy)'); return; }
       row.date = datePart.iso;
       row.deliveryDate = delPart.iso;
+      row.submitToPayment = subPart.iso;
       row.supplier = document.getElementById('editSupplier').value.trim();
       row.item = document.getElementById('editItem').value.trim();
       row.department = document.getElementById('editDepartment').value.trim();
+      row.accountCode = document.getElementById('editAccountCode').value.trim();
       row.amount = parseFloat(document.getElementById('editAmount').value) || 0;
       row.po = document.getElementById('editPo').value.trim();
       row.voucher = document.getElementById('editVoucher').value.trim();
@@ -763,10 +1033,46 @@
       showToast('Deleted record ' + idLabel);
     });
 
-    window.addEventListener('DOMContentLoaded', async () => {
+    let autoLoadStarted = false;
+    async function reloadDataAndRender() {
       try { await loadData(); } catch (e) { console.error('loadData failed:', e); }
       try { renderTable(records); } catch (e) { console.error('renderTable failed:', e); }
+    }
+    async function initAutoLoad() {
+      if (autoLoadStarted) return;
+      autoLoadStarted = true;
+      await reloadDataAndRender();
+    }
+    // Autoload the data as soon as the page opens (linked file on the
+    // localhost server -> browser-imported cache -> server records).
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', initAutoLoad);
+    } else {
+      initAutoLoad();
+    }
+    // Autoload edits/imports made in another tab or page of this site
+    // (browser-imported data is shared via localStorage) — no manual
+    // refresh or reopening needed. Debounced: one save writes two keys.
+    let storageReloadTimer = null;
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'pv_imported_csv_records' || e.key === 'pv_imported_csv_name' || e.key === 'pv_linked_sheet') {
+        clearTimeout(storageReloadTimer);
+        storageReloadTimer = setTimeout(reloadDataAndRender, 150);
+      }
     });
+  </script>
+  <script>
+    // Autoload watchdog: if the main script ever fails before its init
+    // runs (source banner never populated), retry the load once instead
+    // of leaving an empty table. Separate block so it runs regardless.
+    setTimeout(function () {
+      var banner = document.getElementById('sourceBanner');
+      var box = document.getElementById('sourceBannerBox');
+      var loaded = banner && box && !banner.classList.contains('hidden') && box.textContent.trim();
+      if (!loaded && typeof window.reloadDataAndRender === 'function') {
+        try { window.reloadDataAndRender(); } catch (e) { /* main script already reported the failure */ }
+      }
+    }, 4000);
   </script>
 </body>
 </html>

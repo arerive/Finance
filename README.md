@@ -39,6 +39,10 @@ python3 app.py            # creates data/finance.db with sample data on first ru
 # open http://localhost:8000
 ```
 
+If **`docs/data/database.xlsx`** exists (the docs site's linked
+file), this dashboard **autoloads it on open** instead of the
+sample data — same file, no upload/connect step needed.
+
 ### Deploy it live (public URL)
 
 **Localhost only (GitHub Pages is OFF):** the old **Finance
@@ -52,12 +56,20 @@ http://localhost:8000/ automatically. Double-clicking again just
 reopens the browser. Stop it anytime with `docs/stop-site.bat`
 (Windows) or `./docs/stop-site.sh`.
 
-**New PC?** Python 3 is installed automatically: `AdibaFinance.vbs`
-hands over to **`docs/AdibaFinance.bat`**, which detects the missing
-Python, installs it (via winget, falling back to the official
-python.org installer — per-user, no admin needed), then starts
-the site. On macOS, `AdibaFinance.sh` triggers Apple's Python
-installer prompt.
+**New PC — no administrator password needed:** if the PC has no
+Python 3, the launchers **download a portable Python into
+`docs/.python-embed/`** (this folder only — no installer, no
+`winget`, no system PATH change, nothing written outside the
+project folder, so no UAC/admin prompt), then start the site.
+Windows uses the official embeddable zip from python.org
+(`AdibaFinance.bat`, reached automatically via `AdibaFinance.vbs`);
+macOS/Linux use a portable CPython build from GitHub
+(`AdibaFinance.sh`). First run needs internet for that one
+download (~12 MB on Windows); afterwards the folder is reused
+offline — delete `docs/.python-embed/` to remove it again. Only
+if the download itself fails does Windows fall back to the
+official per-user installer, and Mac/Linux print the OS install
+command (`xcode-select --install` / `sudo apt-get install python3`).
 
 Manual alternative:
 
@@ -69,8 +81,13 @@ python server.py        # Python 3, standard library only — nothing to install
 
 **Use your existing Excel database (two-way sync):** copy your
 Excel file to `docs/data/database.xlsx` (or a CSV to
-`docs/data/database.csv`) before starting the server — the
-dashboard then loads from that file, and every Add/Edit inside
+`docs/data/database.csv`) before starting the server — **data
+autoloads when you open http://localhost:8000**, no import click
+needed. Any other `.xlsx`/`.csv` dropped into `docs/data/` is
+also picked up automatically on open (sorted order, `database.*`
+first, files without recognizable headers skipped; the banner
+shows which file loaded). The dashboard then loads from that
+file, and every Add/Edit inside
 the dashboard saves straight back into it (headers, column
 order, extra columns, title rows and TOTAL rows are preserved;
 a “Loaded from linked file …” banner confirms the mode). If the workbook has several sheets — e.g. one tab per year (2024, 2025, 2026) — the dashboard shows a **tab per sheet** above the table: switching tabs loads that sheet, and Add/Edit saves back to the selected sheet only, leaving other years untouched (your choice is remembered). For single-sheet sources the tabs instead filter by the years present in the data. Use **+ Add Year** above the table to add a year yourself: on a linked Excel it creates that sheet in your workbook (headers copied from the current sheet) and switches to it; elsewhere it adds a remembered year-filter tab. To
@@ -152,7 +169,9 @@ rendered (a `<script>` cell displays as inert text), and the
 **Export CSV** button neutralizes formula-injection cells (leading
 `=`, `+`, `-`, `@` get a `'` prefix) before the file is opened in
 Excel/Sheets. The imported table replaces the view until you choose
-**← Back to server data**; closing the tab discards it. Header row,
+**← Back to server data** (or connect/upload another source); it is
+remembered in this browser only (never uploaded) and **autoloads
+next time you open the dashboard in this browser**. Header row,
 KPIs and charts are auto-generated from the CSV just like server
 sources. For larger files use the server upload above (anyone who can
 reach a public deployment URL can also use that upload — private

@@ -182,6 +182,31 @@ function buildCsvExport(headers, rows) {
   };
   return [headers, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }
+/* Validate a browser-import cache restored from localStorage (autoload on
+   reopen). Returns a normalized clientCsv object or null; the stored shape
+   is never trusted blindly (headers/rows checked, row cap re-applied,
+   column-kind values whitelisted or recomputed). */
+function normalizeClientCsvCache(obj) {
+  if (!obj || typeof obj !== "object") return null;
+  const headers = obj.headers, rowsIn = obj.rows;
+  if (!Array.isArray(headers) || !headers.length ||
+      !headers.every((h) => typeof h === "string" && h !== "")) return null;
+  if (!Array.isArray(rowsIn) || !rowsIn.length ||
+      !rowsIn.every((r) => Array.isArray(r))) return null;
+  const rows = rowsIn.slice(0, _CSV_MAX_ROWS_PURE);
+  const kinds = Array.isArray(obj.kinds) && obj.kinds.length === headers.length &&
+      obj.kinds.every((k) => k === "numeric" || k === "date" || k === "text")
+    ? obj.kinds.slice()
+    : headers.map((_, i) => classifyCsvColumn(rows.map((r) => r[i])));
+  return {
+    name: String(obj.name || "csv_import"),
+    fileName: String(obj.fileName || obj.name || "imported.csv"),
+    headers: headers.slice(),
+    rows,
+    kinds,
+    truncated: !!obj.truncated || rowsIn.length > _CSV_MAX_ROWS_PURE,
+  };
+}
 /* === BROWSER CSV IMPORT (pure, node-testable) END === */
 
 /* ---------------- load everything from the DB schema ---------------- */
@@ -211,11 +236,53 @@ function renderClientCsv() {
   $("#exportCsvBtn").disabled = false;
 }
 
+/* Remember the browser-imported CSV in THIS browser only (localStorage,
+   never uploaded), so reopening the dashboard autoloads it without
+   picking the file again. Switching back to a server source (upload /
+   Google Sheet / sample / "Back to server data") clears the cache.
+   Oversized imports stay session-only, like the docs site cache. */
+const CLIENT_CSV_CACHE_KEY = "adiba_browser_csv_cache";
+function saveClientCsvCache() {
+  if (!clientCsv) return false;
+  try {
+    const text = JSON.stringify({
+      name: clientCsv.name, fileName: clientCsv.fileName,
+      headers: clientCsv.headers, rows: clientCsv.rows,
+      truncated: clientCsv.truncated, kinds: clientCsv.kinds,
+    });
+    if (text.length > 4000000) return false;
+    localStorage.setItem(CLIENT_CSV_CACHE_KEY, text);
+    return true;
+  } catch (e) { return false; /* storage unavailable/full — session only */ }
+}
+function clearClientCsvCache() {
+  try { localStorage.removeItem(CLIENT_CSV_CACHE_KEY); } catch (e) { /* ignore */ }
+}
+function restoreClientCsvCache() {
+  try {
+    const raw = localStorage.getItem(CLIENT_CSV_CACHE_KEY);
+    if (!raw) return false;
+    const cached = normalizeClientCsvCache(JSON.parse(raw));
+    if (!cached) { clearClientCsvCache(); return false; }
+    clientCsv = cached;
+    currentTable = cached.name;
+    return true;
+  } catch (e) { return false; }
+}
+
 function exitClientCsv() {
   clientCsv = null;
+  clearClientCsvCache();
   $("#browserCsvStatus").textContent = "";
   $("#exportCsvBtn").disabled = true;
 }
+
+/* Autoload browser-import changes made in another tab of this dashboard. */
+window.addEventListener("storage", (e) => {
+  if (e.key !== CLIENT_CSV_CACHE_KEY) return;
+  if (!restoreClientCsvCache()) { clientCsv = null; currentTable = null; }
+  loadAll().catch(() => {});
+});
 
 async function loadAll() {
   if (clientCsv) return renderClientCsv();
@@ -439,7 +506,12 @@ $("#browserCsvInput").addEventListener("change", async (e) => {
       kinds: parsed.headers.map((_, i) => classifyCsvColumn(parsed.rows.map((r) => r[i]))),
     };
     currentTable = name;
+    const cacheSaved = saveClientCsvCache();
     renderClientCsv();
+    if (!cacheSaved) {
+      const st = $("#browserCsvStatus");
+      if (st) st.textContent += " · kept for this session only (too large for browser storage)";
+    }
   } catch (err) {
     $("#browserCsvStatus").textContent = "";
     showSourceError(err.message);
@@ -474,4 +546,8 @@ function showError(err) {
   $("#sourceDetail").textContent = err.message;
   $("#tableTabs").innerHTML = `<p class="empty">⚠️ ${esc(err.message)}<br>Is the server running? (<code>python3 app.py</code>)</p>`;
 }
+/* Autoload on open: restore the browser-imported CSV remembered in this
+   browser (if any); otherwise loadAll() fetches the server source
+   (SQLite / uploaded Excel / Google Sheet) automatically. */
+restoreClientCsvCache();
 loadAll().catch(showError);

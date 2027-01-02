@@ -7,3 +7,7 @@ data/uploads/
 
 # Localhost site data (saved dashboard records)
 docs/data/
+
+# Portable Python downloaded by the AdibaFinance launchers on PCs
+# without Python (per-folder, no system install / no admin rights)
+docs/.python-embed/
